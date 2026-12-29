@@ -134,3 +134,98 @@ export const listClinicians = createServerFn({ method: "POST" })
     if (error || !data) return [];
     return data.map((row) => ({ id: row.id, name: row.full_name, status: row.status }));
   });
+
+export const listAvailableDermatologists = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    if (!(await hasRole(context, "patient"))) {
+      return { ok: false as const, error: "Only patients can list dermatologists." };
+    }
+    const admin = await loadAdmin();
+    const { data, error } = await admin.rpc("list_available_dermatologists");
+    if (error || !data) return { ok: false as const, error: "Could not load dermatologist list." };
+    return { 
+      ok: true as const, 
+      dermatologists: data.map((row) => ({ 
+        id: row.id, 
+        name: row.full_name, 
+        speciality: row.speciality || "General Dermatology",
+        hospital: row.hospital || "Not specified",
+        pendingCases: Number(row.pending_cases_count) || 0
+      })) 
+    };
+  });
+
+export const chooseDermatologist = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => {
+    const body = readObject(input);
+    return {
+      scanId: readUuid(body["scanId"], "scan"),
+      dermatologistId: body["dermatologistId"] === "auto" ? "auto" : readUuid(body["dermatologistId"], "dermatologist"),
+    };
+  })
+  .handler(async ({ data, context }) => {
+    if (!(await hasRole(context, "patient"))) {
+      return { ok: false as const, error: "Only patients can assign dermatologists." };
+    }
+    const { data: own } = await context.supabase
+      .from("scans")
+      .select("id, user_id, risk")
+      .eq("id", data.scanId)
+      .maybeSingle();
+    if (!own || own.user_id !== context.userId) {
+      return { ok: false as const, error: "This report is not available in your account." };
+    }
+    
+    const admin = await loadAdmin();
+    
+    // For RED cases or "auto" choice, assign to least loaded doctor
+    if (data.dermatologistId === "auto" || own.risk === "High") {
+      const { data: doctors } = await admin.rpc("list_available_dermatologists");
+      if (!doctors || doctors.length === 0) {
+        return { ok: false as const, error: "No dermatologists are available." };
+      }
+      const leastLoaded = doctors[0]; // Already sorted by pending_cases_count ASC
+      const { error: assignError } = await admin.rpc("assign_scan_to_doctor", {
+        _scan_id: data.scanId,
+        _doctor_id: leastLoaded.id,
+      });
+      if (assignError) return { ok: false as const, error: "Could not assign dermatologist." };
+      await admin.rpc("write_log", {
+        _actor: context.userId,
+        _action: "Doctor Assigned (Auto)",
+        _resource_type: "scan",
+        _resource_id: data.scanId,
+        _status: "Success",
+        _metadata: { doctor_id: leastLoaded.id },
+      });
+      return { ok: true as const };
+    }
+    
+    // Manual choice - verify doctor exists and is active
+    const { data: doctor } = await admin
+      .from("profiles")
+      .select("id, role, status")
+      .eq("id", data.dermatologistId)
+      .maybeSingle();
+    if (!doctor || doctor.role !== "dermatologist" || doctor.status !== "Active") {
+      return { ok: false as const, error: "Selected dermatologist is not available." };
+    }
+    
+    const { error: assignError } = await admin.rpc("assign_scan_to_doctor", {
+      _scan_id: data.scanId,
+      _doctor_id: data.dermatologistId,
+    });
+    if (assignError) return { ok: false as const, error: "Could not assign dermatologist." };
+    
+    await admin.rpc("write_log", {
+      _actor: context.userId,
+      _action: "Doctor Assigned (Manual)",
+      _resource_type: "scan",
+      _resource_id: data.scanId,
+      _status: "Success",
+      _metadata: { doctor_id: data.dermatologistId },
+    });
+    return { ok: true as const };
+  });

@@ -26,7 +26,6 @@ export const Route = createFileRoute("/admin/settings")({
 function Inner() {
   const { threshold, settings, saveSettings, predictions } = useApp();
   const [local, setLocal] = useState(threshold);
-  const [model, setModel] = useState(settings.activeModel);
   const [explain, setExplain] = useState(settings.defaultExplanation);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -68,13 +67,6 @@ function Inner() {
 
       <Card className="p-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Active model" hint="Simulated — no real inference is performed">
-            <Select value={model} onChange={(e) => setModel(e.target.value)}>
-              <option>DermaNet-v2 (simulated)</option>
-              <option>DermaNet-v1 (simulated)</option>
-              <option>ResNet-50 baseline (simulated)</option>
-            </Select>
-          </Field>
           <Field label="Default explanation method">
             <Select value={explain} onChange={(e) => setExplain(e.target.value)}>
               <option>Grad-CAM</option>
@@ -84,7 +76,7 @@ function Inner() {
         </div>
         <div className="mt-5 flex items-center gap-3">
           <Button
-            onClick={() => save({ threshold: local, activeModel: model, defaultExplanation: explain })}
+            onClick={() => save({ threshold: local, defaultExplanation: explain })}
           >
             Save settings
           </Button>

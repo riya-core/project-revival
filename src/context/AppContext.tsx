@@ -18,6 +18,8 @@ import {
   requestScanReview,
   submitReview,
   syncReviewQueue,
+  listAvailableDermatologists,
+  chooseDermatologist,
 } from "@/lib/dermaai.functions";
 import {
   DEFAULT_SETTINGS,
@@ -61,6 +63,14 @@ export interface PatientOption {
   name: string;
 }
 
+export interface DermatologistOption {
+  id: string;
+  name: string;
+  speciality: string;
+  hospital: string;
+  pendingCases: number;
+}
+
 interface AppContextValue {
   hydrated: boolean;
   user: SessionUser | null;
@@ -82,6 +92,8 @@ interface AppContextValue {
   /** Re-reads scans and results after the server has saved a model result. */
   refreshWorkspace: () => Promise<void>;
   requestReview: (id: string) => Promise<ActionResult>;
+  listDermatologists: () => Promise<DermatologistOption[] | null>;
+  assignDoctor: (scanId: string, doctorId: string) => Promise<ActionResult>;
   markCaseSeen: (id: string) => void;
   saveDiagnosis: (
     id: string,
@@ -143,6 +155,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const submitReviewFn = useServerFn(submitReview);
   const logSessionFn = useServerFn(logSessionEvent);
   const listCliniciansFn = useServerFn(listClinicians);
+  const listDermatologistsFn = useServerFn(listAvailableDermatologists);
+  const chooseDoctorFn = useServerFn(chooseDermatologist);
 
   const clearWorkspace = useCallback(() => {
     loadedUserId.current = null;
@@ -460,6 +474,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [reload, requestReviewFn, user],
   );
 
+  const listDermatologists = useCallback<AppContextValue["listDermatologists"]>(
+    async () => {
+      if (!user || user.role !== "patient") return null;
+      try {
+        const result = await listDermatologistsFn();
+        if (!result.ok) return null;
+        return result.dermatologists;
+      } catch {
+        return null;
+      }
+    },
+    [listDermatologistsFn, user],
+  );
+
+  const assignDoctor = useCallback<AppContextValue["assignDoctor"]>(
+    async (scanId, doctorId) => {
+      if (!user || user.role !== "patient") return { ok: false, error: "Sign in as the patient who owns this report." };
+      try {
+        const result = await chooseDoctorFn({ data: { scanId, dermatologistId: doctorId } });
+        if (!result.ok) return { ok: false, error: result.error };
+        await reload();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Could not assign dermatologist. Please try again." };
+      }
+    },
+    [chooseDoctorFn, reload, user],
+  );
+
   const markCaseSeen = useCallback(
     (id: string) => {
       if (!user || user.role !== "dermatologist" || seenRequested.current.has(id)) return;
@@ -548,6 +591,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       uploadScanImage,
       refreshWorkspace: reload,
       requestReview,
+      listDermatologists,
+      assignDoctor,
       markCaseSeen,
       saveDiagnosis,
       toggleUserStatus,
@@ -569,6 +614,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       uploadScanImage,
       reload,
       requestReview,
+      listDermatologists,
+      assignDoctor,
       markCaseSeen,
       saveDiagnosis,
       toggleUserStatus,

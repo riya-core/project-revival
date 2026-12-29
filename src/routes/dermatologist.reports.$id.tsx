@@ -128,7 +128,10 @@ function Inner() {
       <ExplanationPanel explanation={prediction.explanation} />
 
       <Card className="p-5">
-        <div className="text-sm font-semibold">Clinical diagnosis</div>
+        <div className="text-sm font-semibold">Clinical opinion</div>
+        <p className="mt-1 text-xs text-mute">
+          AI screening aid. Not a diagnosis. Professional consultation required.
+        </p>
         <div className="mt-4 grid gap-4">
           <Field label="Confirmed diagnosis">
             <Input value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />

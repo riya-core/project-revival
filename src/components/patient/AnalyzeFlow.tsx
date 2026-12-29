@@ -290,8 +290,19 @@ export function AnalyzeFlow() {
                 </div>
               </div>
             ) : requestError ? (
-              <div role="alert" className="grid h-full place-items-center text-center text-sm font-medium text-riskink">
-                {requestError}
+              <div role="alert" className="grid h-full place-items-center text-center">
+                <div className="max-w-sm space-y-2">
+                  <div className="text-sm font-medium text-riskink">{requestError}</div>
+                  {requestError.includes("NOT_SKIN_LESION") || requestError.toLowerCase().includes("not a skin lesion") ? (
+                    <p className="text-xs text-mute">
+                      Ye skin lesion nahi lagti. Please upload a clear close-up photo of the skin lesion.
+                    </p>
+                  ) : requestError.includes("BLURRY_IMAGE") || requestError.toLowerCase().includes("blurry") ? (
+                    <p className="text-xs text-mute">
+                      Image is too blurry. Please upload a clear, well-lit close-up photo.
+                    </p>
+                  ) : null}
+                </div>
               </div>
             ) : prediction ? (
               <div className="space-y-4">

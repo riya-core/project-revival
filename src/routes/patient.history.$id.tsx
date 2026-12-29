@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, EmptyState, SectionTitle } from "@/components/common/ui";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { PredictionResult } from "@/components/patient/PredictionResult";
@@ -30,9 +30,26 @@ function HistoryDetail() {
 
 function Inner() {
   const { id } = useParams({ from: "/patient/history/$id" });
-  const { predictions, requestReview, threshold, user, users } = useApp();
+  const { predictions, requestReview, listDermatologists, assignDoctor, threshold, user, users } = useApp();
   const [reviewRequestError, setReviewRequestError] = useState<string | null>(null);
+  const [doctorSelectionError, setDoctorSelectionError] = useState<string | null>(null);
+  const [availableDoctors, setAvailableDoctors] = useState<Array<{ id: string; name: string; speciality: string; hospital: string; pendingCases: number }> | null>(null);
   const prediction = predictions.find((p) => p.id === id && p.patientId === user?.id);
+
+  async function handleChooseDoctor(doctorId: string) {
+    setDoctorSelectionError(null);
+    const result = await assignDoctor(id, doctorId);
+    if (!result.ok) {
+      setDoctorSelectionError(result.error);
+    }
+  }
+
+  async function loadDoctors() {
+    const doctors = await listDermatologists();
+    if (doctors) {
+      setAvailableDoctors(doctors);
+    }
+  }
 
   if (!prediction) {
     return (
@@ -45,6 +62,10 @@ function Inner() {
       </>
     );
   }
+
+  useEffect(() => {
+    void loadDoctors();
+  }, []);
 
   return (
     <>
@@ -67,6 +88,9 @@ function Inner() {
           const result = await requestReview(prediction.id);
           setReviewRequestError(result.ok ? null : result.error);
         }}
+        onChooseDoctor={handleChooseDoctor}
+        availableDoctors={availableDoctors ?? undefined}
+        doctorSelectionError={doctorSelectionError}
       />
 
       {prediction.review ? (

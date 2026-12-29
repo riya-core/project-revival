@@ -1,8 +1,49 @@
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { Badge, Button, Card, ConfidenceRing, ProgressBar } from "@/components/common/ui";
 import { ExplanationPanel } from "@/components/explainability/ExplanationPanel";
 import type { Prediction } from "@/data/mockData";
 import { canRequestReview, REVIEW_REASSIGN_AFTER_MS } from "@/lib/review-queue";
+
+export function PredictionResult({
+  prediction,
+  threshold = 70,
+  onRequestReview,
+  assignedDoctorName,
+  reviewRequestError,
+  onChooseDoctor,
+  availableDoctors,
+  doctorSelectionError,
+}: {
+  prediction: Prediction;
+  threshold?: number;
+  onRequestReview?: () => void;
+  assignedDoctorName?: string | undefined;
+  reviewRequestError?: string | null;
+  onChooseDoctor?: (doctorId: string) => Promise<void>;
+  availableDoctors?: Array<{ id: string; name: string; speciality: string; hospital: string; pendingCases: number }>;
+  doctorSelectionError?: string | null;
+}) {
+  const [showDoctorList, setShowDoctorList] = useState(false);
+  const [isAssigning, setIsAssigning] = useState(false);
+
+  const high = prediction.confidence >= threshold;
+  const queueActive = prediction.status === "Pending Review" || prediction.status === "Review Required";
+  const requestAllowed = canRequestReview(prediction);
+  const daysRemaining = prediction.assignedAt === undefined
+    ? null
+    : Math.max(0, Math.ceil((prediction.assignedAt + REVIEW_REASSIGN_AFTER_MS - Date.now()) / (24 * 60 * 60 * 1000)));
+
+  async function handleDoctorChoice(doctorId: string) {
+    if (!onChooseDoctor || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      await onChooseDoctor(doctorId);
+      setShowDoctorList(false);
+    } finally {
+      setIsAssigning(false);
+    }
+  }
 
 export function PredictionResult({
   prediction,
@@ -93,13 +134,73 @@ export function PredictionResult({
               {daysRemaining === null ? "." : ` · ${daysRemaining} day${daysRemaining === 1 ? "" : "s"} until reassignment if unseen.`}
             </span>
           </>
-        ) : requestAllowed ? (
-          <Button onClick={onRequestReview}>Request dermatologist review</Button>
+        ) : !showDoctorList ? (
+          <>
+            {requestAllowed && onChooseDoctor ? (
+              <>
+                <Button 
+                  onClick={() => handleDoctorChoice("auto")}
+                  disabled={isAssigning}
+                >
+                  {isAssigning ? "Assigning..." : prediction.risk === "High" ? "Assign to best available doctor" : "Best available doctor"}
+                </Button>
+                {prediction.risk !== "High" && (
+                  <Button 
+                    variant="secondary"
+                    onClick={() => setShowDoctorList(true)}
+                    disabled={isAssigning}
+                  >
+                    Choose doctor myself
+                  </Button>
+                )}
+              </>
+            ) : requestAllowed ? (
+              <Button onClick={onRequestReview}>Request dermatologist review</Button>
+            ) : (
+              <span className="text-xs font-medium text-mute">This report has reached its limit of 3 review requests.</span>
+            )}
+          </>
         ) : (
-          <span className="text-xs font-medium text-mute">This report has reached its limit of 3 review requests.</span>
+          <div className="w-full">
+            <div className="mb-3 text-sm font-semibold">Select a dermatologist</div>
+            {availableDoctors && availableDoctors.length > 0 ? (
+              <div className="space-y-2">
+                {availableDoctors.map((doc) => (
+                  <button
+                    key={doc.id}
+                    onClick={() => handleDoctorChoice(doc.id)}
+                    disabled={isAssigning}
+                    className="w-full rounded-lg border border-line bg-canvas2 p-3 text-left hover:border-brand hover:bg-canvas transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-sm font-medium">{doc.name}</div>
+                        <div className="text-xs text-mute">{doc.speciality}</div>
+                        {doc.hospital !== "Not specified" && (
+                          <div className="text-xs text-mute">{doc.hospital}</div>
+                        )}
+                      </div>
+                      <Badge tone="mute">{doc.pendingCases} pending</Badge>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-mute">No dermatologists available.</p>
+            )}
+            <Button 
+              variant="secondary" 
+              onClick={() => setShowDoctorList(false)}
+              className="mt-3"
+              disabled={isAssigning}
+            >
+              Cancel
+            </Button>
+          </div>
         )}
         <span className="text-xs text-mute">{prediction.reviewRequestCount ?? 0} of 3 requests used</span>
         {reviewRequestError ? <span role="alert" className="text-xs font-medium text-riskink">{reviewRequestError}</span> : null}
+        {doctorSelectionError ? <span role="alert" className="text-xs font-medium text-riskink">{doctorSelectionError}</span> : null}
       </div>
 
       <div className="mt-5 border-t border-line pt-4">
